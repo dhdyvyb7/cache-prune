@@ -1,0 +1,9 @@
+{
+  "roots": [
+    "~/.cache/huggingface",
+    "~/.cache/pip",
+    "~/.cache/torch"
+  ],
+  "min_age_days": 30,
+  "dry_run": true
+}
