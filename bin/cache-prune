@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
+# shellcheck source=../lib/prune.sh
+source "$REPO_ROOT/lib/prune.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: cache-prune [options]
+
+Options:
+  --config PATH       JSON config file (default: config/cache-prune.json)
+  --root PATH         Add a cache root; may be repeated
+  --older-than DAYS   Override min_age_days
+  --dry-run           Show what would be removed (default)
+  --apply             Delete matching files
+  -h, --help          Show this help
+EOF
+}
+
+main() {
+  local config="$REPO_ROOT/config/cache-prune.json"
+  local age=""
+  local mode=""
+  local roots=()
+  local root file bytes total=0 count=0
+
+  while (( $# > 0 )); do
+    case $1 in
+      --config)
+        [[ $# -ge 2 ]] || die "missing value for --config" 2
+        config=$2
+        shift 2
+        ;;
+      --root)
+        [[ $# -ge 2 ]] || die "missing value for --root" 2
+        roots+=("$2")
+        shift 2
+        ;;
+      --older-than)
+        [[ $# -ge 2 ]] || die "missing value for --older-than" 2
+        age=$2
+        shift 2
+        ;;
+      --dry-run)
+        mode=1
+        shift
+        ;;
+      --apply)
+        mode=0
+        shift
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      *)
+        die "unknown option: $1" 2
+        ;;
+    esac
+  done
+
+  parse_config "$config"
+
+  if (( ${#roots[@]} > 0 )); then
+    ROOTS=("${roots[@]}")
+  fi
+
+  if [[ -n $age ]]; then
+    is_uint "$age" || die "--older-than must be a non-negative integer" 2
+    MIN_AGE_DAYS=$age
+  fi
+
+  if [[ -n $mode ]]; then
+    DRY_RUN=$mode
+  fi
+
+  for root in "${ROOTS[@]}"; do
+    if [[ ! -d $root ]]; then
+      warn "skip missing root: $root"
+      continue
+    fi
+
+    log "root: $root (older than ${MIN_AGE_DAYS} days)"
+    while IFS= read -r -d '' file; do
+      bytes=$(wc -c < "$file" 2>/dev/null || printf '0')
+      total=$((total + bytes))
+      count=$((count + 1))
+      if (( DRY_RUN )); then
+        log "would remove $(format_bytes "$bytes") $file"
+      else
+        rm -f -- "$file"
+        log "removed $(format_bytes "$bytes") $file"
+      fi
+    done < <(find "$root" -type f -mtime +"$MIN_AGE_DAYS" -print0 2>/dev/null)
+  done
+
+  if (( DRY_RUN )); then
+    log "dry run: ${count} file(s), $(format_bytes "$total") reclaimable"
+  else
+    log "removed: ${count} file(s), $(format_bytes "$total")"
+  fi
+}
+
+main "$@"
