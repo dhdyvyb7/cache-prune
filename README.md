@@ -70,3 +70,7 @@ tests/run-tests.sh
 ```
 
 The tests create temporary cache directories, check dry-run behaviour, and confirm that `--apply` removes only old files.
+
+## Limits
+
+The parser expects the JSON shape shown above and does not follow symlinked roots. It also relies on `find -mtime`, so age is counted in whole days.
